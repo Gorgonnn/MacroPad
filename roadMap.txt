@@ -1,0 +1,10 @@
+                        -- BrainStorm--
+## Handshake → provjeraVerzijeFilmvera
+## rukovanjePrekidomVeze → autoreconnect
+## provjeraDrivera <Aplikacijski Sloj>
+
+
+
+
+
+                    -- filmware <c++>--
