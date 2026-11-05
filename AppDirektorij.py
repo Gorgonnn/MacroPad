@@ -18,23 +18,149 @@ def CreateJsonConfig(Path_h: Path)-> None:
 	"""
 	Direktorij = Path_h / "Config.json"
 	jsonDefaultValue = {
-		"A0": {"action": "hotkey", "keys": ["ctrl", "c"]},
-		"A1": {"action": "hotkey", "keys": ["ctrl", "v"]},
-		"A2": {"action": "hotkey", "keys": ["ctrl", "z"]},
-		"A3": {"action": "hotkey", "keys": ["ctrl", "c"]},
-		"A4": {"action": "hotkey", "keys": ["ctrl", "c"]},
-		"A5": {"action": "hotkey", "keys": ["ctrl", "c"]},
-		"A6": {"action": "hotkey", "keys": ["ctrl", "c"]},
-		"A7": {"action": "hotkey", "keys": ["ctrl", "c"]},
+		"A0": {
+			"action": "hotkey",
+			"keys": ["ctrl_l", "c"],
+			"repeat": {
+				"mode": "once",
+				"count": 1
+			}
+		},
 
-		"B0": {"action": "hotkey", "keys": []},
-		"B1": {"action": "hotkey", "keys": []},
-		"B2": {"action": "hotkey", "keys": []},
-		"B3": {"action": "hotkey", "keys": []},
-		"B4": {"action": "hotkey", "keys": []},
-		"B5": {"action": "hotkey", "keys": []},
-		"B6": {"action": "hotkey", "keys": []},
-		"B7": {"action": "hotkey", "keys": []}
+		"A1": {
+			"action": "hotkey",
+			"keys": ["ctrl_l", "v"],
+			"repeat": {
+				"mode": "once",
+				"count": 1
+			}
+		},
+
+		"A2": {
+			"action": "hotkey",
+			"keys": ["ctrl_l", "z"],
+			"repeat": {
+				"mode": "once",
+				"count": 3
+			}
+		},
+
+		"A3": {
+			"action": "program",
+			"keys": ["ctrl_l", "z"],
+			"repeat": {
+				"mode": "once",
+				"count": 1
+			}
+		},
+
+		"A4": {
+			"action": "script",
+			"keys": ["ctrl_l", "z"],
+			"repeat": {
+				"mode": "once",
+				"count": 1
+			}
+		},
+
+		"A5": {
+			"action": "hotkey",
+			"keys": ["ctrl_l", "c"],
+			"repeat": {
+				"mode": "once",
+				"count": 1
+			}
+		},
+
+		"A6": {
+			"action": "hotkey",
+			"keys": ["ctrl_l", "z"],
+			"repeat": {
+				"mode": "once",
+				"count": 1
+			}
+		},
+
+		"A7": {
+			"action": "hotkey",
+			"keys": ["ctrl_l", "z"],
+			"repeat": {
+				"mode": "once",
+				"count": 1
+			}
+		},
+
+		"B0": {
+			"action": "hotkey",
+			"keys": [],
+			"repeat": {
+				"mode": "once",
+				"count": 1
+			}
+		},
+
+		"B1": {
+			"action": "hotkey",
+			"keys": [],
+			"repeat": {
+				"mode": "once",
+				"count": 1
+			}
+		},
+
+		"B2": {
+			"action": "hotkey",
+			"keys": [],
+			"repeat": {
+				"mode": "once",
+				"count": 1
+			}
+		},
+
+		"B3": {
+			"action": "hotkey",
+			"keys": [],
+			"repeat": {
+				"mode": "once",
+				"count": 1
+			}
+		},
+
+		"B4": {
+			"action": "hotkey",
+			"keys": [],
+			"repeat": {
+				"mode": "once",
+				"count": 1
+			}
+		},
+
+		"B5": {
+			"action": "hotkey",
+			"keys": [],
+			"repeat": {
+				"mode": "once",
+				"count": 1
+			}
+		},
+
+		"B6": {
+			"action": "hotkey",
+			"keys": [],
+			"repeat": {
+				"mode": "once",
+				"count": 1
+			}
+		},
+
+		"B7": {
+			"action": "hotkey",
+			"keys": [],
+			"repeat": {
+				"mode": "once",
+				"count": 1
+			}
+		}
 	}
 	with open(Direktorij, "w", encoding ="utf-8") as f:
 		json.dump(jsonDefaultValue, f, indent=4)
