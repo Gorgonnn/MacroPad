@@ -1,18 +1,32 @@
 from pathlib import Path
 import json
+from tempfile import NamedTemporaryFile
 
 
 		#-- Modul za kreiranje,manipulaciju aplikacijskih datoteka --#
 
-def LoadJsonConfig()-> json: #Todo Tu sam stao!
-	HomeDirektorij = HomeDirektorijKorisnika()
-	JsonPutanja = HomeDirektorij  /"MacroPad"/"Config.json"
-	with open(JsonPutanja , "r", encoding="utf'8") as f:
-		config = json.load(f)
-	return config
+def LoadJsonConfig() -> dict:
+	putanja = ProvjeraDirektorija() / "Config.json"
+	with putanja.open("r", encoding="utf-8") as f:
+		return json.load(f)
+
+
+def SpremiKonfiguraciju(konfiguracija: dict) -> None:
+	putanja = ProvjeraDirektorija() / "Config.json"
+	privremena = None
+	try:
+		with NamedTemporaryFile("w", dir=putanja.parent, encoding="utf-8", delete=False) as datoteka:
+			privremena = Path(datoteka.name)
+			json.dump(konfiguracija, datoteka, ensure_ascii=False, indent=4)
+			datoteka.write("\n")
+		privremena.replace(putanja)
+	finally:
+		if privremena is not None:
+			privremena.unlink(missing_ok=True)
+
 def CreateJsonConfig(Path_h: Path)-> None:
 	"""
-	# pokreče se samo ako nema cijelog direktorija
+	# Pokreće se kada nedostaje Config.json.
 	Kreira Json Defaultni config za Tipke
 	:return:
 	"""
@@ -172,8 +186,7 @@ def CreateCOMTxtDocument(Pat_h: Path) -> None:
 	:param Pat_h:
 	:return None:
 	"""
-	with open(Pat_h / "COM.txt","w") as f:
-		f.close()
+	(Pat_h / "COM.txt").touch(exist_ok=True)
 
 def PisanjeCOM(com: str) -> None:
 	"""
@@ -182,38 +195,29 @@ def PisanjeCOM(com: str) -> None:
 	:return None:
 	"""
 	putanja = ProvjeraDirektorija()
-	with open(putanja /"COM.txt","w") as f:
-		f.write(com)
+	(putanja / "COM.txt").write_text(com, encoding="utf-8")
 
 def CitanjeCOm() -> str:
 	#- Citanje iz COM.txt
 	putanja = ProvjeraDirektorija()
-	with open(putanja /"COM.txt","r") as f:
-		return f.readline()
+	with (putanja / "COM.txt").open("r", encoding="utf-8") as f:
+		return f.readline().strip()
 def HomeDirektorijKorisnika() -> Path:
 	direktorijKorisnika = Path.home()
 	return direktorijKorisnika
 
-def ProvjeraDirektorija() -> Path:		#-> Pocetna funkcija u Modulu
-	#Todo: ako se obrise samo .txt ne stvara novi, baca gresku; jedino ako je obrisan cijeli dir onda stvara novo sve!!! #!
+def ProvjeraDirektorija() -> Path:
+	"""Pripremi mapu MacroPad i stvori datoteke koje nedostaju."""
+	putanja = HomeDirektorijKorisnika() / "MacroPad"
+	putanja.mkdir(parents=True, exist_ok=True)
 
-	"""
-	#1- Provjerava istinitost postojeceg direktorija
-	#2- Sukladno kreira direktorij i COM.txt
-	:return istinitost: 
-	"""
-	putanja = Path(str(HomeDirektorijKorisnika()) + r"\MacroPad")
-	TxtDocument = Path(str(HomeDirektorijKorisnika()) + r"\MacroPad" + r"COM.txt")
-	if (putanja.is_dir()):
-		CreateJsonConfig(putanja) #Todo obrisi me
-		return putanja
-
-
-	else:
-		KreiranjeDirektorija()
-		CreateCOMTxtDocument(putanja)
+	if not (putanja / "Config.json").exists():
 		CreateJsonConfig(putanja)
-		return putanja
+
+	if not (putanja / "COM.txt").exists():
+		CreateCOMTxtDocument(putanja)
+
+	return putanja
 
 
 def KreiranjeDirektorija():

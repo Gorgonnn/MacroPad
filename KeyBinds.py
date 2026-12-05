@@ -1,170 +1,118 @@
+from contextlib import ExitStack
+from functools import cache
+import os
+from pathlib import Path
+import subprocess
+from tempfile import NamedTemporaryFile
+from threading import Thread
+
+from pynput.keyboard import Controller, Key
 
 from AppDirektorij import LoadJsonConfig
-from pynput.keyboard import Key, Controller
-import pynput.keyboard
-import time
-
-"""	from pynput.keyboard import Key, Controller
-
-	keyboard = Controller()
-
-	keyboard.press(Key.ctrl)
-	keyboard.press("v")
-
-	keyboard.release("v")
-	keyboard.release(Key.ctrl)
-
-"""
-
-keyboard = Controller()
-KeyBinds = LoadJsonConfig() #Spremam Json u Rame
-def KeyBind(index: int)-> None: # Trenutno mi sluzi samo za testiranje
-	vrijednost = (KeyBinds[f"A{index}"])
-	Action = vrijednost["action"]
-	ACTIONS[Action](vrijednost)
 
 
-def HotkeyAction(config :dict)-> None:
-	"""
-	Unutra je json po aktivnom<pritisnutim> indexom sa parametrima primjera:
-	:param json:
-	"config": {
-			"action": "hotkey",
-			"keys": ["ctrl", "c"],
-			"repeat": {
-				"mode": "once",
-				"count": 1
-			}
-		},
-
-	:return:
-	"""
-
-	Mode = config["repeat"].get("mode")
-	Count = config["repeat"].get("count")
-	KeysLen = len(config["keys"])
-	Keys = config["keys"]
-	SavedKeys = []
-	print("Pauza")
-	for value in Keys:
-		SavedKeys.append(SPECIAL_KEYS.get(value, value))
-	if str(Mode) == "once":
-		for value in SavedKeys:
-			keyboard.press(value)
-
-		for value in reversed(SavedKeys):
-			keyboard.release(value)
-	else:
-		Triger = 0
-		while Triger < int(Count):
-			for value in SavedKeys:
-				keyboard.press(value)
-
-			for value in reversed(SavedKeys):
-				keyboard.release(value)
-			Triger += 1
+@cache
+def _tipkovnica() -> Controller:
+    return Controller()
 
 
+@cache
+def _konfiguracija() -> dict:
+    return LoadJsonConfig()
 
-def Sleep():
-	time.sleep(2)
+
+def KeyBind(oznaka: str | int, konfiguracija: dict | None = None, prekinuto=lambda: False) -> None:
+    if isinstance(oznaka, int):
+        oznaka = f"A{oznaka}"
+    if konfiguracija is None:
+        konfiguracija = _konfiguracija()
+    postavke = konfiguracija.get(oznaka)
+    if not isinstance(postavke, dict):
+        raise ValueError("Nedostaju postavke tipke.")
+
+    naziv = postavke.get("action")
+    if not isinstance(naziv, str) or naziv not in ACTIONS:
+        raise ValueError(f"Nepoznata akcija: {naziv!r}.")
+    if naziv == "hotkey":
+        HotkeyAction(postavke, prekinuto)
+    else:
+        ACTIONS[naziv](postavke)
+
+
+def razrijesi_tipke(nazivi: list):
+    if not isinstance(nazivi, list):
+        raise ValueError("Polje keys mora biti popis tipki.")
+    tipke = []
+    for naziv in nazivi:
+        if not isinstance(naziv, str):
+            raise ValueError(f"Neispravna tipka: {naziv!r}.")
+        if len(naziv) == 1:
+            tipke.append(naziv)
+        elif naziv in Key.__members__:
+            tipke.append(Key[naziv])
+        else:
+            raise ValueError(f"Nepoznata tipka: {naziv!r}.")
+    return tipke
+
+
+def HotkeyAction(config: dict, prekinuto=lambda: False) -> None:
+    tipke = razrijesi_tipke(config.get("keys"))
+
+    ponavljanje = config.get("repeat", {})
+    if not isinstance(ponavljanje, dict):
+        raise ValueError("Polje repeat mora biti objekt.")
+    broj = 1
+    if ponavljanje.get("mode", "once") != "once":
+        broj = ponavljanje.get("count")
+        if isinstance(broj, str) and broj.strip().isdecimal():
+            broj = int(broj)
+        if type(broj) is not int or broj < 0:
+            raise ValueError("U repeat.count upiši cijeli broj veći ili jednak 0.")
+
+    tipkovnica = _tipkovnica()
+    try:
+        for _ in range(broj):
+            if prekinuto():
+                return
+            with ExitStack() as otpustanje:
+                for tipka in tipke:
+                    tipkovnica.press(tipka)
+                    otpustanje.callback(tipkovnica.release, tipka)
+    except Controller.InvalidKeyException as greska:
+        raise ValueError(f"Tipkovnica ne podržava tipku: {greska}") from greska
+
 
 def ProgramAction(config: dict) -> None:
-	pass
+    raise ValueError("Akcija program još nije podržana.")
+
+
 def ScriptAction(config: dict) -> None:
-	pass
+    tekst = config.get("script")
+    if not isinstance(tekst, str) or not tekst.strip():
+        raise ValueError("Upiši CMD skriptu za ovu tipku.")
+    if os.name != "nt":
+        raise ValueError("CMD skripte možeš pokrenuti na Windowsu.")
+
+    with NamedTemporaryFile(suffix=".cmd", delete=False) as datoteka:
+        putanja = Path(datoteka.name)
+    try:
+        putanja.write_text("@chcp 65001 >nul\n" + tekst + "\n", encoding="utf-8")
+        cmd = Path(os.environ["SystemRoot"]) / "System32" / "cmd.exe"
+        proces = subprocess.Popen(
+            'cmd.exe /d /s /c ""%MACROPAD_CMD_FILE%""',
+            executable=cmd,
+            env={**os.environ, "MACROPAD_CMD_FILE": str(putanja)},
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+    except (OSError, ValueError):
+        putanja.unlink(missing_ok=True)
+        raise
+
+    def pocisti():
+        proces.wait()
+        putanja.unlink(missing_ok=True)
+
+    Thread(target=pocisti, daemon=True).start()
 
 
-
-SPECIAL_KEYS = {
-    # Rjecnik specijalnih tipki koji daje pynput kod citanja<Key> i Pisanje<Value>
-	#Budem ga spremio sa svakom tipkom koja je true u zaseban array i onda izvrsio petljom
-    # CTRL
-    "ctrl": Key.ctrl,
-    "ctrl_l": Key.ctrl_l,
-    "ctrl_r": Key.ctrl_r,
-
-    # SHIFT
-    "shift": Key.shift,
-    "shift_l": Key.shift_l,
-    "shift_r": Key.shift_r,
-
-    # ALT
-    "alt": Key.alt,
-    "alt_l": Key.alt_l,
-    "alt_r": Key.alt_r,
-    "alt_gr": Key.alt_gr,
-
-    # WINDOWS / CMD
-    "cmd": Key.cmd,
-    "cmd_l": Key.cmd_l,
-    "cmd_r": Key.cmd_r,
-
-    # Osnovne posebne tipke
-    "enter": Key.enter,
-    "esc": Key.esc,
-    "tab": Key.tab,
-    "space": Key.space,
-    "backspace": Key.backspace,
-    "delete": Key.delete,
-    "insert": Key.insert,
-
-    # Strelice
-    "up": Key.up,
-    "down": Key.down,
-    "left": Key.left,
-    "right": Key.right,
-
-    # Navigacija
-    "home": Key.home,
-    "end": Key.end,
-    "page_up": Key.page_up,
-    "page_down": Key.page_down,
-
-    # Lock tipke
-    "caps_lock": Key.caps_lock,
-    "num_lock": Key.num_lock,
-    "scroll_lock": Key.scroll_lock,
-
-    # Ostalo
-    "pause": Key.pause,
-    "print_screen": Key.print_screen,
-    "menu": Key.menu,
-
-    # Function keys
-    "f1": Key.f1,
-    "f2": Key.f2,
-    "f3": Key.f3,
-    "f4": Key.f4,
-    "f5": Key.f5,
-    "f6": Key.f6,
-    "f7": Key.f7,
-    "f8": Key.f8,
-    "f9": Key.f9,
-    "f10": Key.f10,
-    "f11": Key.f11,
-    "f12": Key.f12,
-    "f13": Key.f13,
-    "f14": Key.f14,
-    "f15": Key.f15,
-    "f16": Key.f16,
-    "f17": Key.f17,
-    "f18": Key.f18,
-    "f19": Key.f19,
-    "f20": Key.f20,
-
-    # Media
-    "media_play_pause": Key.media_play_pause,
-    "media_next": Key.media_next,
-    "media_previous": Key.media_previous,
-    "media_volume_up": Key.media_volume_up,
-    "media_volume_down": Key.media_volume_down,
-    "media_volume_mute": Key.media_volume_mute,
-}
-
-
-ACTIONS = {
-    "hotkey": HotkeyAction,
-    "program": ProgramAction,
-    "script": ScriptAction
-}
+ACTIONS = {"hotkey": HotkeyAction, "program": ProgramAction, "script": ScriptAction}
