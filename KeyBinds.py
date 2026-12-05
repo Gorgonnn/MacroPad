@@ -2,6 +2,7 @@
 from AppDirektorij import LoadJsonConfig
 from pynput.keyboard import Key, Controller
 import pynput.keyboard
+import time
 
 """	from pynput.keyboard import Key, Controller
 
@@ -44,17 +45,29 @@ def HotkeyAction(config :dict)-> None:
 	KeysLen = len(config["keys"])
 	Keys = config["keys"]
 	SavedKeys = []
-
+	print("Pauza")
 	for value in Keys:
 		SavedKeys.append(SPECIAL_KEYS.get(value, value))
+	if str(Mode) == "once":
+		for value in SavedKeys:
+			keyboard.press(value)
 
-	for value in SavedKeys:
-		keyboard.press(value)
+		for value in reversed(SavedKeys):
+			keyboard.release(value)
+	else:
+		Triger = 0
+		while Triger < int(Count):
+			for value in SavedKeys:
+				keyboard.press(value)
 
-	for value in SavedKeys:
-		keyboard.release(value)
+			for value in reversed(SavedKeys):
+				keyboard.release(value)
+			Triger += 1
 
 
+
+def Sleep():
+	time.sleep(2)
 
 def ProgramAction(config: dict) -> None:
 	pass

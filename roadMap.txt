@@ -3,14 +3,13 @@
 ## rukovanjePrekidomVeze → autoreconnect
 ## provjeraDrivera <Aplikacijski Sloj>
 
-
-
-
-
-                    -- filmware <c++>--
-
+                    -- Aplikacijski sloj <python>--
 Rjesi problem kod ponovnog pokretanja programa dok je ukljucen ESP32 <Rjesenje:  Esp.restart() !?>
 
 
 Moram znati kada je poslana A ili B strana, razlog je taj sto se cita po indexu
 i ne pase mi u Json(config) file ako ne znam koja je strana
+
+
+                    -- filmware <c++>--
+

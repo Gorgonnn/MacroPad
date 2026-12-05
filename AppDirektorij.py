@@ -65,7 +65,7 @@ def CreateJsonConfig(Path_h: Path)-> None:
 
 		"A5": {
 			"action": "hotkey",
-			"keys": ["ctrl_l", "c"],
+			"keys": ["ctrl_l", "v"],
 			"repeat": {
 				"mode": "once",
 				"count": 1
