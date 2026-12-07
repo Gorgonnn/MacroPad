@@ -1,13 +1,19 @@
 import sys
+from hashlib import sha256
+from pathlib import Path
+from tempfile import gettempdir
 from threading import Event
 
-from PyQt6.QtCore import QEvent, Qt, QThread, pyqtSignal
+from PyQt6.QtCore import QEvent, QLockFile, Qt, QThread, pyqtSignal
+from PyQt6.QtGui import QIcon
+from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtWidgets import (
     QApplication, QButtonGroup, QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout,
-    QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
+    QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QSpinBox, QVBoxLayout, QWidget,
 )
 
 from AppDirektorij import LoadJsonConfig, SpremiKonfiguraciju
+from PyQt6.QtWidgets import QMenu, QSystemTrayIcon
 from KeyBinds import ScriptAction, razrijesi_tipke
 
 
@@ -130,9 +136,10 @@ class Uredaj(QThread):
         self.prati = prati
         self.konfiguracija = konfiguracija
         self.prekid = Event()
+        self.ponovno = Event()
 
     def run(self):
-        self.prati(lambda: self.konfiguracija, self.prekid, self.status.emit, self.greska.emit)
+        self.prati(lambda: self.konfiguracija, self.prekid, self.status.emit, self.greska.emit, self.ponovno)
 
     def postavi_konfiguraciju(self, nova):
         self.konfiguracija = nova
@@ -212,15 +219,20 @@ class Uredjivac(QWidget):
         self.mod = QComboBox()
         self.mod.addItem("Jednom", "once")
         self.mod.addItem("Ponovi", "repeat")
+        self.mod.addItem("Dok je tipka pritisnuta", "hold")
         self.mod.addItem("CMD skripta", "script")
         self.skripta = QPlainTextEdit()
         self.skripta.setPlaceholderText('start "" chrome.exe\nstart "" "spotify:"')
         self.skripta.setTabChangesFocus(True)
         self.broj = QLineEdit()
         self.broj.setMaximumWidth(110)
+        self.razmak = QSpinBox()
+        self.razmak.setRange(0, 2147483647)
+        self.razmak.setSuffix(" ms")
         self.polja_precaca = []
         for naziv, polje in (("Način rada", self.mod), ("Tipke (odvoji razmakom)", self.tipke),
-                             ("Broj ponavljanja", self.broj), ("CMD naredbe", self.skripta)):
+                             ("Broj ponavljanja", self.broj), ("Razmak između pritisaka", self.razmak),
+                             ("CMD naredbe", self.skripta)):
             labela = QLabel(naziv)
             labela.setBuddy(polje)
             forma.addWidget(labela)
@@ -229,6 +241,10 @@ class Uredjivac(QWidget):
                 self.polja_precaca.extend((labela, polje))
             if polje is self.skripta:
                 self.naslov_skripte = labela
+            if polje is self.razmak:
+                self.naslov_razmaka = labela
+            if polje is self.broj:
+                self.naslov_broja = labela
             if polje is self.tipke:
                 snimi = QPushButton("Snimi kombinaciju…")
                 snimi.clicked.connect(self.snimi_kombinaciju)
@@ -248,6 +264,7 @@ class Uredjivac(QWidget):
         self.spremi.clicked.connect(self.zapisi)
         self.tipke.textChanged.connect(self.promjena)
         self.broj.textChanged.connect(self.promjena)
+        self.razmak.valueChanged.connect(self.promjena)
         self.skripta.textChanged.connect(self.promjena)
         self.mod.currentIndexChanged.connect(self.promjena)
         self.ucitaj("A0")
@@ -276,7 +293,7 @@ class Uredjivac(QWidget):
     def vrijednosti(self):
         if self.mod.currentData() == "script":
             return "script", self.skripta.toPlainText()
-        return self.tipke.text(), self.mod.currentData(), self.broj.text()
+        return self.tipke.text(), self.mod.currentData(), self.broj.text(), self.razmak.value()
 
     def promjena(self):
         skripta = self.mod.currentData() == "script"
@@ -285,7 +302,16 @@ class Uredjivac(QWidget):
         self.skripta.setVisible(skripta)
         self.naslov_skripte.setVisible(skripta)
         self.spremi.setText("Spremi skriptu" if skripta else "Spremi prečac")
-        self.broj.setEnabled(self.mod.currentData() == "repeat")
+        mod = self.mod.currentData()
+        self.broj.setVisible(mod == "repeat")
+        self.naslov_broja.setVisible(mod == "repeat")
+        broj = self.broj.text().strip().lstrip("0")
+        prikazi_razmak = mod == "hold" or (mod == "repeat" and broj.isdecimal() and broj != "1")
+        self.razmak.setVisible(prikazi_razmak)
+        self.naslov_razmaka.setVisible(prikazi_razmak)
+        if mod == "hold" and self.razmak.value() == 0:
+            self.razmak.setValue(100)
+        self.razmak.setMinimum(1 if mod == "hold" else 0)
         self.spremi.setEnabled(self.vrijednosti() != getattr(self, "pocetne", None))
         self.pokreni.setVisible(skripta)
         self.pokreni.setEnabled(skripta and not self.spremi.isEnabled() and bool(self.skripta.toPlainText().strip()))
@@ -314,9 +340,13 @@ class Uredjivac(QWidget):
                            if isinstance(tipke, list) else "")
         tekst = postavke.get("script", "")
         self.skripta.setPlainText(tekst if isinstance(tekst, str) else "")
-        mod = "once" if ponovi.get("mode", "once") == "once" else "repeat"
+        mod = ponovi.get("mode", "once")
+        if mod not in ("once", "hold"):
+            mod = "repeat"
         self.mod.setCurrentIndex(self.mod.findData("script" if postavke.get("action") == "script" else mod))
         self.broj.setText(str(ponovi.get("count", 1)))
+        razmak = ponovi.get("delay_ms", 100 if mod == "hold" else 0)
+        self.razmak.setValue(min(2147483647, max(0, razmak)) if type(razmak) is int else 0)
         self.pocetne = self.vrijednosti()
         self.promjena()
         if postavke.get("action", "hotkey") not in ("hotkey", "script"):
@@ -354,11 +384,12 @@ class Uredjivac(QWidget):
                 razrijesi_tipke(tipke)
                 if mod == "repeat" and not self.broj.text().strip().isdecimal():
                     raise ValueError("Upiši cijeli broj ponavljanja od 0 nadalje.")
-                broj = 1 if mod == "once" else int(self.broj.text())
+                broj = int(self.broj.text()) if mod == "repeat" else 1
             except ValueError as greska:
                 self.poruka.setText(str(greska))
                 return
-            postavke.update(action="hotkey", keys=tipke, repeat={"mode": mod, "count": broj})
+            postavke.update(action="hotkey", keys=tipke,
+                            repeat={"mode": mod, "count": broj, "delay_ms": self.razmak.value()})
         nova = {**self.konfiguracija, self.oznaka: postavke}
         try:
             SpremiKonfiguraciju(nova)
@@ -372,15 +403,39 @@ class Uredjivac(QWidget):
         self.poruka.setText("Promjene su spremljene.")
 
     def closeEvent(self, dogadjaj):
+        if not QApplication.instance().quitOnLastWindowClosed():
+            self.hide()
+            dogadjaj.ignore()
+            return
         if self.odbaci_izmjene():
             dogadjaj.accept()
         else:
             dogadjaj.ignore()
 
 
-def pokreni(prati):
+def pokreni(prati, startup=False):
     app = QApplication(sys.argv)
+    app.setApplicationName("MacroPad")
+    app.setApplicationVersion("1.2.0")
     app.setStyle("Fusion")
+    ikona = QIcon(str(Path(__file__).with_name("MacroPad.ico")))
+    app.setWindowIcon(ikona)
+    ime = "MacroPad-" + sha256(str(Path.home()).casefold().encode()).hexdigest()[:20]
+    brava = QLockFile(str(Path(gettempdir()) / (ime + ".lock")))
+    brava.setStaleLockTime(0)
+    if not brava.tryLock():
+        if not startup:
+            veza = QLocalSocket()
+            veza.connectToServer(ime)
+            if veza.waitForConnected(1500):
+                veza.disconnectFromServer()
+        return 0
+    server = QLocalServer()
+    server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
+    QLocalServer.removeServer(ime)
+    if not server.listen(ime):
+        QMessageBox.critical(None, "MacroPad", server.errorString())
+        return 1
     try:
         konfiguracija = LoadJsonConfig()
         if not isinstance(konfiguracija, dict):
@@ -393,10 +448,45 @@ def pokreni(prati):
     prozor.spremljeno.connect(uredaj.postavi_konfiguraciju)
     uredaj.status.connect(prozor.status.setText)
     uredaj.greska.connect(prozor.poruka.setText)
-    prozor.show()
+    def otvori():
+        prozor.showNormal()
+        prozor.raise_()
+        prozor.activateWindow()
+
+    def druga_instanca():
+        while server.hasPendingConnections():
+            server.nextPendingConnection().deleteLater()
+        otvori()
+
+    server.newConnection.connect(druga_instanca)
+    tray = QSystemTrayIcon(ikona, app)
+    tray.setToolTip("MacroPad")
+    meni = QMenu()
+    meni.addAction("Otvori MacroPad", otvori)
+    meni.addAction("Ponovno poveži uređaj", uredaj.ponovno.set)
+    meni.addSeparator()
+    def izlaz():
+        if prozor.vrijednosti() != prozor.pocetne:
+            otvori()
+        if prozor.odbaci_izmjene():
+            app.quit()
+
+    meni.addAction("Izlaz", izlaz)
+    tray.setContextMenu(meni)
+    tray.activated.connect(lambda razlog: otvori() if razlog == QSystemTrayIcon.ActivationReason.Trigger else None)
+    koristi_tray = sys.platform == "win32" or QSystemTrayIcon.isSystemTrayAvailable()
+    if koristi_tray:
+        app.setQuitOnLastWindowClosed(False)
+        tray.show()
+    if not startup or not koristi_tray:
+        prozor.show()
     uredaj.start()
     try:
         return app.exec()
     finally:
         uredaj.prekid.set()
+        uredaj.ponovno.set()
         uredaj.wait()
+        tray.hide()
+        server.close()
+        brava.unlock()

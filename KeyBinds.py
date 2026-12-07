@@ -4,7 +4,8 @@ import os
 from pathlib import Path
 import subprocess
 from tempfile import NamedTemporaryFile
-from threading import Thread
+from threading import Event, Lock, Thread
+from time import sleep
 
 from pynput.keyboard import Controller, Key
 
@@ -55,31 +56,109 @@ def razrijesi_tipke(nazivi: list):
     return tipke
 
 
-def HotkeyAction(config: dict, prekinuto=lambda: False) -> None:
-    tipke = razrijesi_tipke(config.get("keys"))
-
+def raspored_ponavljanja(config):
     ponavljanje = config.get("repeat", {})
     if not isinstance(ponavljanje, dict):
         raise ValueError("Polje repeat mora biti objekt.")
+    mod = ponavljanje.get("mode", "once")
+    razmak = ponavljanje.get("delay_ms", 100 if mod == "hold" else 0)
+    if type(razmak) is not int or not 0 <= razmak <= 2147483647:
+        raise ValueError("Razmak mora biti cijeli broj milisekundi od 0 do 2147483647.")
+    if mod == "hold":
+        return None, max(1, razmak) / 1000
     broj = 1
-    if ponavljanje.get("mode", "once") != "once":
+    if mod != "once":
         broj = ponavljanje.get("count")
         if isinstance(broj, str) and broj.strip().isdecimal():
             broj = int(broj)
         if type(broj) is not int or broj < 0:
             raise ValueError("U repeat.count upiši cijeli broj veći ili jednak 0.")
 
-    tipkovnica = _tipkovnica()
+    return broj, razmak / 1000
+
+
+_slanje = Lock()
+
+
+def posalji_kombinaciju(tipke, prekinuto):
     try:
-        for _ in range(broj):
+        with _slanje:
             if prekinuto():
                 return
+            tipkovnica = _tipkovnica()
             with ExitStack() as otpustanje:
                 for tipka in tipke:
                     tipkovnica.press(tipka)
                     otpustanje.callback(tipkovnica.release, tipka)
     except Controller.InvalidKeyException as greska:
         raise ValueError(f"Tipkovnica ne podržava tipku: {greska}") from greska
+
+
+def HotkeyAction(config: dict, prekinuto=lambda: False) -> None:
+    tipke = razrijesi_tipke(config.get("keys"))
+    broj, razmak = raspored_ponavljanja(config)
+    if broj is None:
+        raise ValueError("Za ponavljanje tijekom držanja potreban je signal otpuštanja.")
+    for i in range(broj):
+        if prekinuto() or not tipke:
+            break
+        if i and razmak:
+            sleep(razmak)
+        posalji_kombinaciju(tipke, prekinuto)
+
+
+class Ponavljanja:
+    """Jedna serijska veza posjeduje sva svoja aktivna ponavljanja."""
+
+    def __init__(self):
+        self.poslovi = []
+        self.drzanja = {}
+
+    def otpusti(self, oznaka):
+        prekid = self.drzanja.pop(oznaka, None)
+        if prekid is not None:
+            prekid.set()
+
+    def pritisni(self, oznaka, konfiguracija, prekinuto, greske):
+        config = konfiguracija.get(oznaka)
+        if not isinstance(config, dict) or config.get("action") != "hotkey":
+            KeyBind(oznaka, konfiguracija, prekinuto)
+            return
+        tipke = razrijesi_tipke(config.get("keys"))
+        broj, razmak = raspored_ponavljanja(config)
+        if broj == 0 or not tipke or prekinuto():
+            return
+        posalji_kombinaciju(tipke, prekinuto)
+        if broj == 1:
+            return
+        prekid = Event()
+        if broj is None:
+            self.drzanja[oznaka] = prekid
+
+        def prekinuto_ponavljanje():
+            return prekid.is_set() or prekinuto()
+
+        def ponavljaj():
+            izvrseno = 1
+            try:
+                while broj is None or izvrseno < broj:
+                    if prekid.wait(razmak) or prekinuto():
+                        return
+                    posalji_kombinaciju(tipke, prekinuto_ponavljanje)
+                    izvrseno += 1
+            except (ValueError, OSError) as greska:
+                greske(f"{oznaka}: {greska}")
+
+        self.poslovi = [(p, t) for p, t in self.poslovi if t.is_alive()]
+        nit = Thread(target=ponavljaj, daemon=True)
+        self.poslovi.append((prekid, nit))
+        nit.start()
+
+    def close(self):
+        for prekid, _ in self.poslovi:
+            prekid.set()
+        for _, nit in self.poslovi:
+            nit.join()
 
 
 def ProgramAction(config: dict) -> None:
